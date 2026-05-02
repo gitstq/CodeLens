@@ -1,0 +1,318 @@
+"""
+HTML报告生成器模块
+
+将审查结果以带样式的HTML格式输出。
+"""
+
+from typing import Any, Dict, List, Optional
+
+from .base import BaseReporter
+
+
+class HTMLReporter(BaseReporter):
+    """HTML格式报告生成器
+
+    将审查结果输出为带样式的完整HTML报告，便于在浏览器中查看。
+    """
+
+    # HTML模板
+    HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CodeLens 代码审查报告</title>
+    <style>
+        * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+            padding: 20px;
+        }}
+        .container {{
+            max-width: 1200px;
+            margin: 0 auto;
+        }}
+        .header {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }}
+        .header h1 {{
+            font-size: 28px;
+            margin-bottom: 10px;
+        }}
+        .header p {{
+            opacity: 0.9;
+        }}
+        .summary {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }}
+        .summary-card {{
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }}
+        .summary-card .number {{
+            font-size: 32px;
+            font-weight: bold;
+        }}
+        .summary-card .label {{
+            color: #666;
+            font-size: 14px;
+        }}
+        .critical .number {{ color: #dc3545; }}
+        .error .number {{ color: #e74c3c; }}
+        .warning .number {{ color: #f39c12; }}
+        .info .number {{ color: #3498db; }}
+        .category-section {{
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }}
+        .category-header {{
+            padding: 15px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            border-bottom: 1px solid #eee;
+        }}
+        .security .category-header {{ background-color: #ffebee; color: #c62828; }}
+        .quality .category-header {{ background-color: #e3f2fd; color: #1565c0; }}
+        .performance .category-header {{ background-color: #fff3e0; color: #e65100; }}
+        .style .category-header {{ background-color: #f3e5f5; color: #6a1b9a; }}
+        .issue {{
+            padding: 15px 20px;
+            border-bottom: 1px solid #f0f0f0;
+        }}
+        .issue:last-child {{
+            border-bottom: none;
+        }}
+        .issue-header {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }}
+        .severity-badge {{
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            color: white;
+            text-transform: uppercase;
+        }}
+        .severity-critical {{ background-color: #dc3545; }}
+        .severity-error {{ background-color: #e74c3c; }}
+        .severity-warning {{ background-color: #f39c12; }}
+        .severity-info {{ background-color: #3498db; }}
+        .issue-message {{
+            font-weight: 500;
+        }}
+        .issue-location {{
+            color: #666;
+            font-size: 13px;
+            margin-bottom: 5px;
+        }}
+        .issue-suggestion {{
+            color: #2e7d32;
+            font-size: 14px;
+            padding: 8px 12px;
+            background-color: #e8f5e9;
+            border-radius: 4px;
+            margin-top: 8px;
+        }}
+        .issue-code {{
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: 13px;
+            background-color: #f8f9fa;
+            padding: 8px 12px;
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }}
+        .no-issues {{
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-size: 18px;
+        }}
+        .footer {{
+            text-align: center;
+            padding: 20px;
+            color: #999;
+            font-size: 13px;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>CodeLens 代码审查报告</h1>
+            <p>{summary_text}</p>
+        </div>
+
+        <div class="summary">
+            {summary_cards}
+        </div>
+
+        {category_sections}
+
+        <div class="footer">
+            <p>Generated by CodeLens v1.0.0</p>
+        </div>
+    </div>
+</body>
+</html>"""
+
+    def generate(self, results: List[Dict[str, Any]], summary: Optional[Dict[str, Any]] = None) -> str:
+        """生成HTML格式报告
+
+        Args:
+            results: 审查结果列表
+            summary: 审查摘要信息
+
+        Returns:
+            HTML格式的报告文本
+        """
+        # 摘要文本
+        summary_text = ""
+        if summary:
+            summary_text = (
+                f"审查时间: {summary.get('timestamp', 'N/A')} | "
+                f"审查文件数: {summary.get('files_count', 0)} | "
+                f"LLM提供商: {summary.get('provider', 'N/A')} | "
+                f"模型: {summary.get('model', 'N/A')} | "
+                f"总问题数: {len(results)}"
+            )
+        else:
+            summary_text = f"总问题数: {len(results)}"
+
+        # 统计卡片
+        severity_counts = self._count_severity(results)
+        summary_cards = ""
+        for severity, label in [("critical", "严重"), ("error", "错误"),
+                                ("warning", "警告"), ("info", "信息")]:
+            count = severity_counts.get(severity, 0)
+            summary_cards += f"""
+            <div class="summary-card {severity}">
+                <div class="number">{count}</div>
+                <div class="label">{label}</div>
+            </div>"""
+
+        # 分类区域
+        if not results:
+            category_sections = '<div class="no-issues">未发现问题。代码质量良好！</div>'
+        else:
+            categories = self._group_by_category(results)
+            category_names = {
+                "security": "安全问题",
+                "quality": "代码质量",
+                "performance": "性能优化",
+                "style": "代码风格",
+            }
+
+            category_sections = ""
+            for category, issues in categories.items():
+                category_title = category_names.get(category, category)
+                issues_html = ""
+
+                for issue in issues:
+                    severity = issue.get("severity", "info").lower()
+                    message = issue.get("message", "")
+                    line = issue.get("line")
+                    file_path = issue.get("file", "")
+                    suggestion = issue.get("suggestion", "")
+                    code_snippet = issue.get("code_snippet", "")
+
+                    location = ""
+                    if file_path:
+                        location = file_path
+                        if line:
+                            location += f" 第{line}行"
+                    elif line:
+                        location = f"第{line}行"
+
+                    issues_html += f"""
+                <div class="issue">
+                    <div class="issue-header">
+                        <span class="severity-badge severity-{severity}">{severity}</span>
+                        <span class="issue-message">{self._escape_html(message)}</span>
+                    </div>
+                    {"<div class='issue-location'>" + self._escape_html(location) + "</div>" if location else ""}
+                    {"<div class='issue-suggestion'>" + self._escape_html(suggestion) + "</div>" if suggestion else ""}
+                    {"<div class='issue-code'>" + self._escape_html(code_snippet) + "</div>" if code_snippet else ""}
+                </div>"""
+
+                category_sections += f"""
+            <div class="category-section {category}">
+                <div class="category-header">{category_title} ({len(issues)}个问题)</div>
+                {issues_html}
+            </div>"""
+
+        return self.HTML_TEMPLATE.format(
+            summary_text=summary_text,
+            summary_cards=summary_cards,
+            category_sections=category_sections,
+        )
+
+    def _count_severity(self, results: List[Dict[str, Any]]) -> Dict[str, int]:
+        """统计各严重级别的问题数量
+
+        Args:
+            results: 审查结果列表
+
+        Returns:
+            各级别的问题数量字典
+        """
+        counts: Dict[str, int] = {"info": 0, "warning": 0, "error": 0, "critical": 0}
+        for result in results:
+            severity = result.get("severity", "info").lower()
+            if severity in counts:
+                counts[severity] += 1
+        return counts
+
+    def _group_by_category(self, results: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+        """按分类分组问题
+
+        Args:
+            results: 审查结果列表
+
+        Returns:
+            按分类分组的问题字典
+        """
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for result in results:
+            category = result.get("category", "quality").lower()
+            if category not in groups:
+                groups[category] = []
+            groups[category].append(result)
+        return groups
+
+    @staticmethod
+    def _escape_html(text: str) -> str:
+        """转义HTML特殊字符
+
+        Args:
+            text: 原始文本
+
+        Returns:
+            转义后的文本
+        """
+        return (text
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace('"', "&quot;")
+                .replace("'", "&#39;"))
